@@ -1,0 +1,226 @@
+audio-transcription
+
+1. Descripción del servicio
+
+Nombre: "audio-transcription"
+
+Servicio de procesamiento automático de llamadas telefónicas mediante modelos de inteligencia artificial, orientado a transcripción, alineación temporal y asignación de interlocutores.
+
+El servicio recibe grabaciones de audio estéreo con dos interlocutores separados por canal y genera transcripciones estructuradas con timestamps por palabra e identificación del hablante.
+
+2. Objetivo de negocio
+
+Procesar aproximadamente 250 horas de llamadas diarias, con un tiempo máximo de procesamiento de 24 horas desde su recepción.
+
+Objetivos:
+
+- Transcripción automática en español.
+- Identificación de interlocutores mediante separación de canales.
+- Alineación temporal por palabra.
+- Procesamiento continuo durante las 24 horas.
+- Escalabilidad horizontal y capacidad de incorporar GPU adicionales.
+- Resultados estructurados y accesibles mediante API.
+
+3. Infraestructura inicial
+
+Recurso| Especificación
+GPU| NVIDIA L40S
+VRAM| 48 GB
+Audio diario| 250 horas
+Canales| 2 por llamada
+Audio procesado| 500 horas-canal
+Plazo máximo| 24 horas
+Duración habitual| 10-20 minutos
+
+La primera implementación se dimensionará para una única L40S, pendiente de validación mediante pruebas de carga reales.
+
+4. Modelos de inteligencia artificial
+
+4.1. ASR – Transcripción
+
+Modelo: "Qwen/Qwen3-ASR-1.7B"
+
+Responsabilidades:
+
+- Reconocimiento automático del habla.
+- Conversión de audio a texto.
+- Procesamiento independiente de cada canal.
+- Detección de idioma cuando sea necesario.
+
+4.2. Forced Alignment – Alineación temporal
+
+Modelo: "Qwen/Qwen3-ForcedAligner-0.6B"
+
+Responsabilidades:
+
+- Alineación del texto con el audio.
+- Obtención del timestamp inicial y final de cada palabra.
+- Procesamiento en fragmentos de hasta 5 minutos.
+- Reconstrucción de timestamps relativos al audio original.
+
+4.3. Diarización
+
+No se utilizará diarización tradicional en la arquitectura inicial.
+
+La identificación de interlocutores se realizará mediante la separación física de canales:
+
+- Canal izquierdo: "SPEAKER_00".
+- Canal derecho: "SPEAKER_01".
+
+Esta asignación deberá ser configurable según el origen de la grabación.
+
+5. Pipeline de procesamiento
+
+1. Recepción de la grabación.
+2. Validación del archivo y sus metadatos.
+3. Separación de canales mediante FFmpeg.
+4. Normalización y conversión del audio.
+5. Envío de cada canal al servicio ASR.
+6. Obtención de la transcripción.
+7. División del audio en fragmentos para Forced Alignment.
+8. Obtención de timestamps por palabra.
+9. Reconstrucción de tiempos absolutos.
+10. Asignación del identificador del interlocutor.
+11. Unión cronológica de las intervenciones.
+12. Generación del resultado JSON.
+13. Almacenamiento y notificación de finalización.
+
+6. Arquitectura tecnológica
+
+Componente| Tecnología propuesta
+Backend| Python
+API| FastAPI
+ASR| Qwen3-ASR-1.7B
+Alignment| Qwen3-ForcedAligner-0.6B
+Audio| FFmpeg
+Cola de trabajos| Redis
+Workers| Python
+Persistencia| PostgreSQL
+Almacenamiento de audio| S3 / MinIO
+GPU| NVIDIA L40S
+Contenedores| Docker
+
+La ejecución de modelos estará coordinada para controlar el consumo de VRAM y optimizar el throughput de la GPU.
+
+7. Formato de salida
+
+Ejemplo de resultado esperado:
+
+{
+  "call_id": "CALL_000001",
+  "duration": 900,
+  "language": "es",
+  "status": "completed",
+  "speakers": [
+    {
+      "speaker_id": "SPEAKER_00",
+      "channel": "left"
+    },
+    {
+      "speaker_id": "SPEAKER_01",
+      "channel": "right"
+    }
+  ],
+  "segments": [
+    {
+      "speaker_id": "SPEAKER_00",
+      "start": 0.42,
+      "end": 1.15,
+      "text": "Buenos días",
+      "words": [
+        {
+          "word": "Buenos",
+          "start": 0.42,
+          "end": 0.78
+        },
+        {
+          "word": "días",
+          "start": 0.79,
+          "end": 1.15
+        }
+      ]
+    }
+  ]
+}
+
+Los resultados deberán conservar los solapamientos entre interlocutores cuando existan.
+
+8. Dimensionamiento y rendimiento
+
+Volumen objetivo:
+
+- 250 horas de llamadas diarias.
+- Aproximadamente 750-1.500 llamadas diarias.
+- 500 horas-canal de procesamiento ASR.
+- 500 horas-canal de procesamiento de alignment.
+
+Objetivo operativo: completar el procesamiento diario dentro de las 24 horas.
+
+Se realizarán pruebas de carga para determinar:
+
+- Throughput real de ASR.
+- Throughput real de Forced Alignment.
+- Batch size óptimo.
+- Concurrencia máxima.
+- Consumo máximo de VRAM.
+- Latencia media por llamada.
+- Capacidad de recuperación ante errores.
+
+Los tiempos publicados en benchmarks se consideran referencias iniciales, no resultados garantizados en la L40S.
+
+9. Escalabilidad y fiabilidad
+
+El servicio deberá incorporar:
+
+- Colas independientes para ASR y alignment.
+- Reintentos automáticos.
+- Control de trabajos duplicados.
+- Registro de errores.
+- Persistencia del estado de cada llamada.
+- Recuperación de trabajos interrumpidos.
+- Métricas de rendimiento y utilización GPU.
+- Posibilidad de incorporar nuevas GPU y workers.
+
+10. Fases de implementación
+
+Fase 1 — Prototipo
+
+- Separación de canales.
+- Integración de Qwen ASR.
+- Integración de Forced Aligner.
+- Generación de JSON.
+
+Fase 2 — Servicio backend
+
+- API FastAPI.
+- Gestión de trabajos.
+- Redis y workers.
+- Persistencia de resultados.
+
+Fase 3 — Optimización GPU
+
+- Pruebas de batching.
+- Control de concurrencia.
+- Optimización de memoria.
+- Benchmarks con llamadas reales.
+
+Fase 4 — Producción
+
+- Procesamiento continuo.
+- Monitorización.
+- Gestión de errores.
+- Validación de SLA de 24 horas.
+
+11. Criterios de aceptación
+
+El servicio se considerará preparado para producción cuando:
+
+- Procese 250 horas diarias de llamadas.
+- Complete el volumen dentro del plazo establecido.
+- Genere timestamps por palabra.
+- Asigne correctamente los interlocutores.
+- Mantenga la integridad temporal de las conversaciones.
+- Disponga de trazabilidad y recuperación ante fallos.
+
+Nombre del proyecto: "audio-transcription"
+Objetivo de infraestructura inicial: una NVIDIA L40S de 48 GB, sujeta a validación experimental.
